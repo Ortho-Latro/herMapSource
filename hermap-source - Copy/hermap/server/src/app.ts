@@ -1,3 +1,5 @@
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url':
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
@@ -15,6 +17,11 @@ import marketplaceRoutes from './routes/marketplace.routes.js';
 import organizationsRoutes from './routes/organizations.routes.js';
 import reportsRoutes from './routes/reports.routes.js';
 import usersRoutes from './routes/users.routes.js';
+
+const clientDistPath = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../client/dist',
+);
 
 export function createApp() {
   const app = express();
@@ -53,6 +60,18 @@ export function createApp() {
   app.use('/api/analytics', analyticsRoutes);
   app.use('/api/contact', contactRoutes);
 
+  app.use(express.static(clientDistPath));
+
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || req.path.startsWith('/api/')) {
+      return next();
+    }
+
+    res.sendFile(resolve(clientDistPath, 'index.html'), (err) => {
+      if (err) next(err);
+    });
+  });
+  
   app.use(notFoundHandler);
   app.use(errorHandler);
 
