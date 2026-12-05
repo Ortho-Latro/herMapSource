@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: hermap-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hermap
+      POSTGRES_PASSWORD: hermap_dev_password_change_me
+      POSTGRES_DB: hermap_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - hermap_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hermap -d hermap_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  hermap_pgdata:

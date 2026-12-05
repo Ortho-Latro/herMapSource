@@ -1,0 +1,40 @@
+@import 'leaflet/dist/leaflet.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --hermap-deep: #542c78;
+    --hermap-primary: #7546a5;
+    --hermap-lavender: #f2ecf8;
+    --hermap-dark: #24202b;
+    --hermap-gray: #f7f7fa;
+    --hermap-pink: #d98bb5;
+  }
+
+  body {
+    font-family: 'Inter', 'Noto Sans Ethiopic', system-ui, -apple-system, sans-serif;
+    color: #24202b;
+    background-color: #f7f7fa;
+  }
+}
+
+.leaflet-container {
+  font-family: 'Inter', 'Noto Sans Ethiopic', system-ui, sans-serif;
+  border-radius: 1rem;
+  z-index: 1;
+}
+
+.hermap-card {
+  @apply bg-white rounded-2xl border border-purple-100/80 shadow-card transition-all duration-200;
+}
+
+.hermap-input {
+  @apply w-full rounded-xl border border-purple-200/80 bg-white px-4 py-2.5 text-sm text-[#24202B] placeholder:text-gray-400 focus:border-[#7546A5] focus:outline-none focus:ring-2 focus:ring-[#7546A5]/20 transition;
+}
+
+.hermap-label {
+  @apply block text-sm font-medium text-[#24202B] mb-1.5;
+}

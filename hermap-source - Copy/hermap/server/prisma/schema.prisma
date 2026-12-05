@@ -1,0 +1,398 @@
+// Primary Production Schema for PostgreSQL
+// Normalized relational model for የእሷMAP (HERMAP)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String                @id @default(cuid())
+  email             String                @unique
+  passwordHash      String
+  role              String                @default("GENERAL_USER") // GENERAL_USER | SUPPORT_ORG | ORG_STAFF | ADMIN
+  preferredLanguage String                @default("en") // en | am
+  termsAcceptedAt   DateTime
+  isActive          Boolean               @default(true)
+  tokenVersion      Int                   @default(1)
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  profile           UserProfile?
+  verification      IdentityVerification?
+  resetTokens       PasswordResetToken[]
+  staffMembership   OrganizationStaff?
+  supportRequests   SupportRequest[]      @relation("RequesterReports")
+  assignedCases     SupportRequest[]      @relation("AssignedStaffReports")
+  sentMessages      SupportMessage[]
+  caseNotes         InternalCaseNote[]
+  businesses        Business[]
+  articles          EducationalResource[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]
+  aiConversations   AIConversation[]
+
+  @@index([role])
+  @@index([isActive])
+}
+
+model UserProfile {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  fullName      String
+  phone         String?
+  city          String?
+  subCity       String?
+  safetyContact String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Strictly isolated from SupportRequest records.
+// Stores ONLY demo verification status & test codes — never real National ID numbers.
+model IdentityVerification {
+  id                   String    @id @default(cuid())
+  userId               String    @unique
+  provider             String    @default("FAYDA_DEMO")
+  demoReferenceCode    String?
+  status               String    @default("UNVERIFIED") // UNVERIFIED | PENDING_DEMO | VERIFIED_DEMO
+  verifiedAt           DateTime?
+  notes                String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Organization {
+  id                  String              @id @default(cuid())
+  name                String
+  nameAm              String?
+  description         String
+  descriptionAm       String?
+  email               String
+  phone               String
+  website             String?
+  address             String
+  city                String
+  region              String
+  serviceCategories   String              // JSON array of service category slugs
+  approvalStatus      String              @default("PENDING") // PENDING | APPROVED | REJECTED | SUSPENDED
+  serviceAvailability String              @default("ACCEPTING") // ACCEPTING | LIMITED | PAUSED
+  isSampleData        Boolean             @default(false)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  staff               OrganizationStaff[]
+  serviceLocations    ServiceLocation[]
+  assignedRequests    SupportRequest[]
+  assignments         SupportAssignment[]
+
+  @@index([approvalStatus])
+  @@index([city])
+}
+
+model OrganizationStaff {
+  id             String       @id @default(cuid())
+  organizationId String
+  userId         String       @unique
+  title          String       @default("Case Worker")
+  isLead         Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
+
+model ServiceCategory {
+  id            String            @id @default(cuid())
+  slug          String            @unique
+  nameEn        String
+  nameAm        String
+  descriptionEn String
+  icon          String
+  createdAt     DateTime          @default(now())
+
+  locations     ServiceLocation[]
+}
+
+model ServiceLocation {
+  id             String          @id @default(cuid())
+  organizationId String?
+  categoryId     String
+  name           String
+  nameAm         String?
+  address        String
+  city           String
+  latitude       Float
+  longitude      Float
+  phone          String
+  email          String?
+  operatingHours String?
+  isVerified     Boolean         @default(false)
+  isSampleData   Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  organization   Organization?   @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  category       ServiceCategory @relation(fields: [categoryId], references: [id])
+
+  @@index([categoryId])
+  @@index([city])
+  @@index([isVerified])
+}
+
+model SupportRequest {
+  id                     String              @id @default(cuid())
+  referenceNumber        String              @unique
+  userId                 String?
+  isAnonymous            Boolean             @default(false)
+  category               String              // DOMESTIC_VIOLENCE | PHYSICAL_VIOLENCE | SEXUAL_HARASSMENT | SEXUAL_VIOLENCE | EMOTIONAL_ABUSE | ONLINE_HARASSMENT | ECONOMIC_ABUSE | OTHER
+  incidentDate           DateTime?
+  generalLocation        String?
+  description            String
+  assistanceTypes        String              // JSON array e.g. ["LEGAL", "PSYCHOLOGICAL"]
+  preferredContactMethod String              @default("IN_APP_ONLY") // IN_APP_ONLY | PHONE | EMAIL | NO_CONTACT_ANONYMOUS
+  consentConfirmed       Boolean             @default(false)
+  status                 String              @default("SUBMITTED") // SUBMITTED | UNDER_REVIEW | ASSIGNED | IN_PROGRESS | RESOLVED | CLOSED
+  assignedOrgId          String?
+  assignedStaffId        String?
+  aiTopicTag             String?             // Aggregated non-judgmental topic categorization only
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+
+  user                   User?               @relation("RequesterReports", fields: [userId], references: [id], onDelete: SetNull)
+  assignedOrg            Organization?       @relation(fields: [assignedOrgId], references: [id], onDelete: SetNull)
+  assignedStaff          User?               @relation("AssignedStaffReports", fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  assignments            SupportAssignment[]
+  messages               SupportMessage[]
+  internalNotes          InternalCaseNote[]
+
+  @@index([userId])
+  @@index([assignedOrgId])
+  @@index([assignedStaffId])
+  @@index([status])
+  @@index([category])
+  @@index([createdAt])
+}
+
+model SupportAssignment {
+  id             String         @id @default(cuid())
+  requestId      String
+  organizationId String
+  assignedById   String
+  notes          String?
+  createdAt      DateTime       @default(now())
+
+  request        SupportRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([requestId])
+  @@index([organizationId])
+}
+
+model SupportMessage {
+  id         String         @id @default(cuid())
+  requestId  String
+  senderId   String?
+  senderRole String         // REQUESTER | SUPPORT_ORG | ORG_STAFF | ADMIN
+  body       String
+  createdAt  DateTime       @default(now())
+
+  request    SupportRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  sender     User?          @relation(fields: [senderId], references: [id], onDelete: SetNull)
+
+  @@index([requestId])
+}
+
+// Restricted strictly to assigned organization staff and platform admins.
+// Never returned to general users or unassigned organizations.
+model InternalCaseNote {
+  id        String         @id @default(cuid())
+  requestId String
+  authorId  String
+  note      String
+  createdAt DateTime       @default(now())
+
+  request   SupportRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  author    User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([requestId])
+}
+
+model BusinessCategory {
+  id        String     @id @default(cuid())
+  slug      String     @unique
+  nameEn    String
+  nameAm    String
+  createdAt DateTime   @default(now())
+
+  businesses Business[]
+}
+
+model Business {
+  id             String           @id @default(cuid())
+  ownerId        String
+  categoryId     String
+  name           String
+  nameAm         String?
+  description    String
+  descriptionAm  String?
+  location       String
+  city           String
+  phone          String
+  email          String?
+  website        String?
+  imageUrl       String?
+  approvalStatus String           @default("PENDING") // PENDING | APPROVED | REJECTED
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  owner          User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  category       BusinessCategory @relation(fields: [categoryId], references: [id])
+  promotions     Promotion[]
+
+  @@index([approvalStatus])
+  @@index([categoryId])
+  @@index([ownerId])
+}
+
+model Promotion {
+  id                   String    @id @default(cuid())
+  businessId           String
+  title                String
+  titleAm              String?
+  description          String
+  discountText         String
+  eligibleAudienceNote String    @default("Open to all eligible customers")
+  validUntil           DateTime?
+  isActive             Boolean   @default(true)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  business             Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId])
+}
+
+model EducationalResource {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  type        String   @default("ARTICLE") // ARTICLE | VIDEO
+  category    String   // WOMENS_RIGHTS | CONSENT | GBV_PREVENTION | DIGITAL_SAFETY | PERSONAL_SAFETY | FAQ
+  titleEn     String
+  titleAm     String
+  summaryEn   String
+  summaryAm   String
+  contentEn   String
+  contentAm   String
+  videoUrl    String?
+  readMinutes Int      @default(4)
+  isPublished Boolean  @default(true)
+  authorId    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  author      User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([category])
+  @@index([isPublished])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  type      String   @default("INFO") // INFO | STATUS | ASSIGNMENT | APPROVAL
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorId      String?
+  actorRole    String?
+  action       String
+  targetType   String
+  targetId     String?
+  metadataJson String?
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+
+  actor        User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([action])
+  @@index([createdAt])
+}
+
+model AIConversation {
+  id          String      @id @default(cuid())
+  userId      String
+  language    String      @default("en")
+  saveHistory Boolean     @default(true)
+  title       String      @default("Support Guidance Session")
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages    AIMessage[]
+
+  @@index([userId])
+}
+
+model AIMessage {
+  id                String         @id @default(cuid())
+  conversationId    String
+  role              String         // USER | ASSISTANT
+  content           String
+  isEmergencyFlagged Boolean       @default(false)
+  createdAt         DateTime       @default(now())
+
+  conversation      AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+}
+
+model ContactMessage {
+  id        String   @id @default(cuid())
+  email     String
+  subject   String
+  message   String
+  status    String   @default("NEW") // NEW | REVIEWED
+  createdAt DateTime @default(now())
+}
+
+model PlatformConfig {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  updatedAt DateTime @updatedAt
+}
